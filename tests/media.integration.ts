@@ -29,22 +29,22 @@ try {
       await post(`/api/uploads/${assetId}/complete`);
       assert.equal((await db.asset.findUniqueOrThrow({ where: { id: assetId } })).status, 'PROCESSING');
       const qr = await post('/api/qr', { title: `Media integration ${f.kind}`, kind: f.kind, validDays: 1, assetId }); qrId = qr.id;
-      assert.equal((await fetch(`${origin}/api/public/${qr.slug}/media`)).status, 503);
+      assert.equal((await fetch(`${origin}/public/api/${qr.slug}/media`)).status, 503);
       const worker = await promisify(execFile)('bun', ['scripts/transfer-worker.ts', '--once']);
       console.log(worker.stdout.trim());
       const ready = await db.asset.findUniqueOrThrow({ where: { id: assetId } });
       assert.equal(ready.status, 'READY'); assert.match(ready.sha256!, /^[a-f0-9]{64}$/);
       assert.equal((await db.assetTransfer.findUniqueOrThrow({ where: { assetId } })).state, 'DONE');
-      const content = await post(`/api/public/${qr.slug}/open`);
+      const content = await post(`/public/api/${qr.slug}/open`);
       assert.equal(content.kind, f.kind);
       const response = await fetch(content.url);
       assert.equal(response.status, 200); assert.deepEqual(Buffer.from(await response.arrayBuffer()), f.data);
       const range = await fetch(content.url, { headers: { range: 'bytes=8-31' } });
       assert.equal(range.status, 206); assert.deepEqual(Buffer.from(await range.arrayBuffer()), f.data.subarray(8,32));
-      const page = await fetch(`${origin}/q/${qr.slug}`);
+      const page = await fetch(`${origin}/public/${qr.slug}`);
       assert(page.headers.get('content-security-policy')?.includes(process.env.S3_ENDPOINT!));
       await db.qrCode.update({ where: { id: qrId }, data: { expiresAt: new Date(Date.now() - 1000) } });
-      assert.equal((await fetch(`${origin}/api/public/${qr.slug}/media`)).status, 410);
+      assert.equal((await fetch(`${origin}/public/api/${qr.slug}/media`)).status, 410);
       console.log(`PASS: ${f.kind} prepare → signed upload → validated finalize → QR → public media/range → expired QR blocked`);
     } finally {
       if (qrId) await db.qrCode.delete({ where: { id: qrId } });

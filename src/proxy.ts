@@ -8,7 +8,7 @@ export function proxy(request: NextRequest) {
   const response = NextResponse.next();
   response.headers.set('Cache-Control', 'private, no-store');
   response.headers.set('Content-Security-Policy', contentSecurityPolicy());
-  if (!request.nextUrl.pathname.startsWith('/q/')) return response;
+  if (!request.nextUrl.pathname.startsWith('/public/')) return response;
   const secret = visitorSecret();
   if (!readVisitor(request.cookies.get(VISITOR_COOKIE)?.value, secret)) {
     response.cookies.set(VISITOR_COOKIE, newVisitor(secret).cookie, visitorCookieOptions());

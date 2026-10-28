@@ -20,7 +20,7 @@ export default async function QrDetail({ params }: { params: Promise<{ id: strin
   const { id } = await params;
   const qr = await db().qrCode.findFirst({ where: { id, ownerId: user.id }, include: { asset: { select: { id: true, status: true } }, _count: { select: { opens: true } } } });
   if (!qr) notFound();
-  const url = `${publicOrigin()}/q/${qr.slug}`;
+  const url = `${publicOrigin()}/public/${qr.slug}`;
   // Calendar days in Bangkok, independent of server timezone.
   const today = Math.floor((Date.now() + 7 * 3600_000) / DAY) * DAY - 7 * 3600_000;
   const [image, chart] = await Promise.all([

@@ -3,8 +3,7 @@
     {
       "AllowedOrigins": [
         "http://localhost:3000",
-        "https://admin.qr.example.com",
-        "https://qr.example.com"
+        "https://qr.varakorn.net"
       ],
       "AllowedMethods": [
         "PUT",

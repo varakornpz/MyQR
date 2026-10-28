@@ -10,7 +10,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     const { id } = await context.params;
     const qr = await db().qrCode.findFirst({ where: { id, ownerId: user.id }, select: { slug: true } });
     if (!qr) throw new HttpError(404, 'QR code not found.');
-    const url = `${publicOrigin()}/q/${qr.slug}`;
+    const url = `${publicOrigin()}/public/${qr.slug}`;
     const svg = new URL(request.url).searchParams.get('format') === 'svg';
     const output = svg ? await QRCode.toString(url, { type: 'svg', margin: 4, errorCorrectionLevel: 'M' })
       : new Uint8Array(await QRCode.toBuffer(url, { type: 'png', width: 1200, margin: 4, errorCorrectionLevel: 'M' }));

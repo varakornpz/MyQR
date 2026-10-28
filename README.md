@@ -52,7 +52,7 @@ All connection credentials stay on the server. Never use `NEXT_PUBLIC_` for secr
 
 | Variable | Purpose |
 | --- | --- |
-| `APP_URL` | Admin origin, e.g. `https://admin.qr.example.com`. Used for CSRF checks. |
+| `APP_URL` | Admin origin, e.g. `https://qr.varakorn.net`. Used for CSRF checks. |
 | `PUBLIC_URL` | Scanner origin, e.g. `https://qr.example.com`. Embedded in QR codes. |
 | `DATABASE_URL` | Prisma connection. Local default points to loopback port 54329. |
 | `POSTGRES_PASSWORD` | URL-safe password for the non-superuser `qr` role. 24+ letters/digits/`_`/`-`. Match the password in the local DATABASE_URL. |
@@ -104,21 +104,29 @@ global administrator access to other creators' content.
 
 ## Cloudflare Access: real-world testing
 
-Use **two hostnames** that route to the same Next.js backend:
+Use one app hostname, `qr.varakorn.net`, with `APP_URL` and `PUBLIC_URL` set to
+`https://qr.varakorn.net`:
 
-1. `admin.qr.example.com`: protect this entire hostname with a self-hosted Access app.
-   Configure Google or email OTP and an Allow policy for the creators you want.
-2. `qr.example.com`: leave public so scanners can load both `/q/*` and its JS/API
-   without signing in. Protected backend routes still require a valid JWT, even when
-   called through this public hostname or directly at the origin.
+1. Keep the existing Access application protecting the entire hostname. Configure an
+   Allow policy for the creators you want.
+2. Add a more specific self-hosted Access application for `qr.varakorn.net/public/*`
+   with a **Bypass / Everyone** policy. Viewer HTML is `/public/[slug]`; its open and
+   media-refresh APIs are `/public/api/[slug]/open` and `/public/api/[slug]/media`.
+3. Add a Bypass / Everyone application for `qr.varakorn.net/_next/static/*` so anonymous
+   viewers can load the shared JS and CSS. Bundled assets contain no server secrets.
+   Do not bypass `/api/*`, `/_next/*` as a whole, `/settings`, or the whole hostname.
+4. Only if previously printed QR codes use `/q/*`, add that exact legacy path bypass;
+   it only redirects to `/public/[slug]`. New codes use `/public/[slug]` directly.
 
-Do not protect the entire public hostname with Access; that also blocks the scanner's
-`/_next/*` scripts. Separate hostnames avoid fragile path-bypass rules.
+These paths share one origin: path separation is not browser security isolation.
+Backend APIs independently verify Access JWTs and ownership. Public handlers expose
+only the selected QR content and never use creator identity. Script nonces, escaped
+text, strict input validation and read-only media delivery add defense in depth.
 
-For local end-to-end testing, run a named Cloudflare Tunnel with both staging hostnames
-pointing to `http://127.0.0.1:3000` (see `config/cloudflared.example.yml`). Set the
-staging `APP_URL` and `PUBLIC_URL`, set `DEV_AUTH_ENABLED=false`, configure team/AUD,
-and restart the server. Do not copy JWTs into source files or commit tunnel credentials.
+For local end-to-end testing, use a named Cloudflare Tunnel pointing the staging
+hostname at the web proxy (see `config/cloudflared.example.yml`). Set both URL values
+to that hostname, set `DEV_AUTH_ENABLED=false`, configure team/AUD, and restart.
+Do not copy JWTs into source files or commit tunnel credentials.
 
 Test these cases:
 
@@ -126,7 +134,7 @@ Test these cases:
 - `/api/me` on the admin origin shows the verified email, without returning the JWT.
 - The owner email can save Settings; a second allowed email receives HTTP 403 on
   `/api/settings`, even when sending a forged email header or direct PATCH request.
-- The same QR link opens in an incognito browser on the public hostname without login.
+- `/public/[slug]` opens and loads its scripts, image/video and refresh API in an incognito browser without login.
 - A protected API called on the public hostname/direct origin without a JWT returns 401.
 - A valid JWT issued for a different Access application is rejected (wrong audience).
 - Pausing/expiring a QR prevents fresh signed URLs, and resuming/renewing restores access.
@@ -191,10 +199,9 @@ downloaded content cannot be revoked.
 
 ## Hostnames and proxy routing
 
-- `admin.example.com`: Cloudflare Access -> Tunnel -> your proxy -> LXC `WEB_PORT`.
-- `qr.example.com`: Cloudflare -> Tunnel -> your proxy -> same LXC `WEB_PORT`.
+- `qr.varakorn.net`: Access (public path exceptions above) -> Tunnel -> your proxy -> LXC `WEB_PORT`.
 - Upload: direct signed R2 S3 endpoint, no separate purchased upload domain needed.
-- `media.example.com`: DNS-only -> direct public HTTPS proxy -> LXC `MEDIA_PORT`.
+- `media.varakorn.net`: DNS-only -> direct public HTTPS proxy -> LXC `MEDIA_PORT`.
 
 Cloudflare's public proxy/Tunnel video restrictions still apply to SeaweedFS even if
 files were previously staged in R2. Do not put the media hostname behind that route.

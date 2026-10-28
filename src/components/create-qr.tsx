@@ -27,7 +27,7 @@ export function CreateQr({ origin, storageReady, maxImageMb, maxVideoMb, default
   const [qrImage, setQrImage] = useState('');
   const [copied, setCopied] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-  const url = created ? `${origin}/q/${created.slug}` : `${origin}/q/preview`;
+  const url = created ? `${origin}/public/${created.slug}` : `${origin}/public/preview`;
   useEffect(() => {
     let active = true;
     import('qrcode').then(qr => qr.toDataURL(url, { width: 480, margin: 4, errorCorrectionLevel: 'M', color: { dark: '#162547', light: '#ffffff' } })).then(value => { if (active) setQrImage(value); });

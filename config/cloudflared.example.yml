@@ -2,10 +2,8 @@
 tunnel: YOUR_TUNNEL_ID
 credentials-file: /etc/cloudflared/YOUR_TUNNEL_ID.json
 ingress:
-  - hostname: admin.example.com
+  - hostname: qr.varakorn.net
     service: http://127.0.0.1:3000
-  - hostname: qr.example.com
-    service: http://127.0.0.1:3000
-  # media.example.com must use DNS-only + a direct HTTPS reverse proxy,
+  # media.varakorn.net must use DNS-only + a direct HTTPS reverse proxy,
   # NOT a public Cloudflare Tunnel/proxy for video delivery.
   - service: http_status:404

@@ -13,7 +13,7 @@ export function PublicViewer({ slug, title, expiresAt }: { slug: string; title: 
   const [error, setError] = useState('');
   const opening = useRef<Promise<Content> | null>(null);
   const request = useCallback(async (action: 'open' | 'media') => {
-    const response = await fetch(`/api/public/${slug}/${action}`, { method: action === 'open' ? 'POST' : 'GET', cache: 'no-store' });
+    const response = await fetch(`/public/api/${slug}/${action}`, { method: action === 'open' ? 'POST' : 'GET', cache: 'no-store' });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error ?? 'Could not load content.');
     return result as Content;
