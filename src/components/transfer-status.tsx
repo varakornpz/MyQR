@@ -1,32 +1,53 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-export function TransferStatus({ assetId, initial = 'PROCESSING' }: { assetId: string; initial?: string }) {
-  const [status, setStatus] = useState(initial); const [error, setError] = useState(''); const router = useRouter();
+import type { FileStorageReport } from '@/lib/file-storage-status';
+
+export function TransferStatus({ assetId, initialReport }: { assetId: string; initialReport: FileStorageReport }) {
+  const [report, setReport] = useState(initialReport);
+  const [error, setError] = useState('');
+  const [retrying, setRetrying] = useState(false);
+  const router = useRouter();
+  useEffect(() => { setReport(initialReport); }, [initialReport]);
   useEffect(() => {
-    if (status !== 'PROCESSING') return;
-    let active = true; let timer: ReturnType<typeof setTimeout>;
+    if (!report.polling) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
     async function poll() {
       try {
         const response = await fetch(`/api/uploads/${assetId}`, { cache: 'no-store' });
         if (!response.ok) throw new Error('Could not check file status.');
-        const data = await response.json();
+        const next: FileStorageReport = await response.json();
         if (!active) return;
-        setError(''); setStatus(data.status);
-        if (data.status !== 'PROCESSING') router.refresh();
-        else timer = setTimeout(poll, 3000);
-      } catch { if (active) { setError('Checking connection…'); timer = setTimeout(poll, 5000); } }
+        setError(''); setReport(next);
+        if (next.status !== report.status) router.refresh();
+        if (next.polling) timer = setTimeout(poll, 3000);
+      } catch {
+        if (active) { setError('Could not refresh storage status. Retrying…'); timer = setTimeout(poll, 5000); }
+      }
     }
     timer = setTimeout(poll, 1000);
     return () => { active = false; clearTimeout(timer); };
-  }, [assetId, status, router]);
+  }, [assetId, report.polling, report.status, router]);
+
   async function retry() {
-    setError('');
+    if (retrying) return;
+    setRetrying(true); setError('');
     try {
       const response = await fetch(`/api/uploads/${assetId}/complete`, { method: 'POST' });
-      if (!response.ok) throw new Error('Retry failed. Upload the file again if the staging copy has expired.');
-      setStatus('PROCESSING'); router.refresh();
-    } catch(e) { setError(e instanceof Error ? e.message : 'Retry failed.'); }
+      if (!response.ok) throw new Error('Retry failed. Upload again if the staging copy has expired.');
+      const status = await fetch(`/api/uploads/${assetId}`, { cache: 'no-store' });
+      if (!status.ok) throw new Error('Could not refresh storage status.');
+      setReport(await status.json()); router.refresh();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Retry failed.'); }
+    finally { setRetrying(false); }
   }
-  return <div role="status" aria-live="polite" className="notice"><span>{status === 'READY' ? 'File ready.' : status === 'FAILED' ? 'File transfer failed.' : 'Processing file. You can leave this page.'}{error ? ` ${error}` : ''}</span>{status === 'FAILED' ? <button type="button" className="button secondary" onClick={retry}>Retry transfer</button> : null}</div>;
+  return <section className="storage-panel" aria-label="File storage">
+    <h3>File storage</h3>
+    <p className="storage-phase" role="status" aria-live="polite">{report.phase}</p>
+    <dl className="storage-locations"><div><dt>R2 staging</dt><dd>{report.r2}</dd></div><div><dt>SeaweedFS</dt><dd>{report.seaweedfs}</dd></div></dl>
+    <p className="field-help">Last reported by the transfer worker.{report.updatedAt ? <> <time dateTime={report.updatedAt}>{new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok' }).format(new Date(report.updatedAt))} (GMT+7)</time></> : null}</p>
+    {report.canRetry ? <button type="button" className="button secondary" disabled={retrying} onClick={retry}>{retrying ? 'Retrying…' : report.status === 'READY' ? 'Retry R2 cleanup' : 'Retry transfer'}</button> : null}
+    {error ? <p className="form-error" role="alert">{error}</p> : null}
+  </section>;
 }
