@@ -28,5 +28,14 @@ export const MIME_TYPES = {
   'image/webp': { ext: 'webp', kind: 'IMAGE' },
   'video/mp4': { ext: 'mp4', kind: 'VIDEO' },
   'video/webm': { ext: 'webm', kind: 'VIDEO' },
+  'video/quicktime': { ext: 'mov', kind: 'VIDEO' },
 } as const;
 export type MediaMime = keyof typeof MIME_TYPES;
+
+// Some mobile file pickers omit a MIME type for .mov. The backend still verifies
+// both declared metadata and the detected file signature before queueing a file.
+export function uploadMime(file: { type: string; name: string }): MediaMime | null {
+  if (Object.hasOwn(MIME_TYPES, file.type)) return file.type as MediaMime;
+  if ((!file.type || file.type === 'application/octet-stream') && /\.mov$/i.test(file.name)) return 'video/quicktime';
+  return null;
+}

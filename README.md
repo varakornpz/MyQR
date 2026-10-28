@@ -196,7 +196,7 @@ local S3 credentials under `R2_*`, and the separate `R2_BUCKET=my-qr-uploads` to
 this test. Production rejects the emulator override and derives the real R2 endpoint
 from the account ID. Credentials and signed URLs are never logged or shown in settings.
 
-Allowed media: JPG, PNG, WebP, MP4 and WebM. Video.js decodes in the browser; no transcoding
+Allowed media: JPG, PNG, WebP, MP4, WebM and MOV. Video.js decodes in the browser; no transcoding
 or HLS generation. QR validity lives in PostgreSQL and each new media URL is capped by
 the deadline. Already-issued URLs remain usable until their own expiry after pausing;
 downloaded content cannot be revoked.
@@ -315,3 +315,9 @@ This is a focused public/admin boundary review using the official
 not a full codebase audit. Live Access policies, browser playback/CORS, the existing
 proxy/firewall, and Caddy template validation remain deployment checks; no live
 Cloudflare/R2 account was accessed for these tests.
+
+MOV uploads use video/quicktime and pass the same file-signature validation as other
+media. Playback depends on the browser/OS and codecs; no server transcoding is run.
+MP4 with H.264/AAC is recommended for broad compatibility. Failed playback offers
+an original-file link. Migration 202610290001_quicktime_uploads adds QuickTime to
+the existing SQL media-type constraint without rewriting or deleting stored files.
