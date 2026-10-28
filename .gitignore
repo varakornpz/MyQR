@@ -8,3 +8,6 @@ src/generated/prisma/
 coverage/
 .DS_Store
 backups/
+
+# Image build metadata is generated per build, never committed.
+/build-info.json

@@ -321,3 +321,16 @@ media. Playback depends on the browser/OS and codecs; no server transcoding is r
 MP4 with H.264/AAC is recommended for broad compatibility. Failed playback offers
 an original-file link. Migration 202610290001_quicktime_uploads adds QuickTime to
 the existing SQL media-type constraint without rewriting or deleting stored files.
+
+## Version 1.0
+
+Use the sidebar to switch between **My QR codes** (`/`) and **Create QR** (`/create`).
+There are no duplicate content tabs. On phones, the library uses cards; processing
+status refreshes while the page is visible. Copy QR image copies a PNG and Copy link
+copies its public URL. Browsers that block image clipboard access show a PNG-download
+fallback. The favicon is served under `/public/` so anonymous viewers can load it.
+
+The footer reads the version from package.json and the timestamp from build-info.json,
+generated during the image build. GitHub passes APP_BUILD_DATE to docker build; no new
+GitHub secret or server .env variable is required. Times display in Asia/Bangkok
+(GMT+7). Development runs show Local development. See CHANGELOG.md for release notes.

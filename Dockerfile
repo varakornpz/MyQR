@@ -8,7 +8,8 @@ ENV NEXT_TELEMETRY_DISABLED=1
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
 COPY . .
-RUN bun run build
+ARG APP_BUILD_DATE
+RUN APP_BUILD_DATE="$APP_BUILD_DATE" bun run build
 
 FROM base AS runtime
 WORKDIR /app
@@ -17,6 +18,7 @@ RUN groupadd --system --gid 1001 nextjs && useradd --system --uid 1001 --gid nex
 COPY --from=build --chown=nextjs:nextjs /app/.next/standalone ./
 COPY --from=build --chown=nextjs:nextjs /app/.next/static ./.next/static
 COPY --from=build --chown=nextjs:nextjs /app/public ./public
+COPY --from=build --chown=nextjs:nextjs /app/build-info.json ./build-info.json
 # App and worker run migrations from this same image before serving/processing.
 COPY --from=build --chown=nextjs:nextjs /app/node_modules ./node_modules
 COPY --from=build --chown=nextjs:nextjs /app/prisma ./prisma

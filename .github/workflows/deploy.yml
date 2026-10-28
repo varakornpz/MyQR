@@ -66,7 +66,8 @@ jobs:
         env:
           RELEASE: ${{ github.sha }}
         run: |
-          docker build -t "$REGISTRY_IP:5000/my-qr:$RELEASE" -t "$REGISTRY_IP:5000/my-qr:latest" .
+          BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          docker build --build-arg APP_BUILD_DATE="$BUILD_DATE" -t "$REGISTRY_IP:5000/my-qr:$RELEASE" -t "$REGISTRY_IP:5000/my-qr:latest" .
           docker build -t "$REGISTRY_IP:5000/my-qr-db:17" docker/postgres
       - name: Push images for Watchtower
         env:
