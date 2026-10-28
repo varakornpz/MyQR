@@ -1,0 +1,11 @@
+# Run on your existing proxy host. Set MEDIA_DOMAIN and MEDIA_UPSTREAM in
+# that proxy's environment, e.g. media.example.com and 192.168.1.50:8333.
+# This hostname uses DNS-only and a publicly trusted TLS certificate.
+{$MEDIA_DOMAIN} {
+    reverse_proxy {$MEDIA_UPSTREAM} {
+        header_up Host {http.request.host}
+    }
+}
+# Existing Cloudflare Tunnel -> proxy -> LXC web routing uses the separate
+# WEB_PORT (default 3000). Preserve Host and Cf-Access-Jwt-Assertion there.
+# Do not route the media hostname through the public Tunnel.

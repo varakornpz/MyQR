@@ -1,0 +1,154 @@
+name: my-qr
+services:
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.51
+    command: [mini, -dir=/data, '-s3.externalUrl=${S3_ENDPOINT:?Set S3_ENDPOINT}', -admin.ui=false, -webdav=false, -s3.port.iceberg=0, -s3.port.lance=0, -s3.readerCacheSizeMB=64, -volume.disk=ssd, -master.telemetry=false]
+    restart: unless-stopped
+    environment:
+      GOMEMLIMIT: 384MiB
+      GOMAXPROCS: 1
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?Set S3_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?Set S3_SECRET_ACCESS_KEY}
+      S3_BUCKET: ${S3_BUCKET:-my-qr}
+    volumes: [seaweed_data:/data]
+    # Only expose S3; all management/filer ports stay inside the container.
+    ports: ['${MEDIA_BIND_ADDRESS:-127.0.0.1}:${MEDIA_PORT:-8333}:8333']
+    networks: [outbound]
+    security_opt: [no-new-privileges:true]
+    stop_grace_period: 30s
+  storage-init:
+    image: ${APP_IMAGE:-my-qr-app}:${IMAGE_TAG:-latest}
+    command: [bun, scripts/storage-setup.ts]
+    restart: 'no'
+    environment:
+      APP_URL: ${APP_URL:?Set APP_URL}
+      PUBLIC_URL: ${PUBLIC_URL:?Set PUBLIC_URL}
+      S3_INTERNAL_ENDPOINT: http://seaweedfs:8333
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?Set S3_ACCESS_KEY_ID}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?Set S3_SECRET_ACCESS_KEY}
+      S3_BUCKET: ${S3_BUCKET:-my-qr}
+    depends_on:
+      seaweedfs: { condition: service_started }
+    networks: [outbound]
+  upload-init:
+    image: ${APP_IMAGE:-my-qr-app}:${IMAGE_TAG:-latest}
+    command: [bun, scripts/r2-setup.ts]
+    restart: 'no'
+    environment:
+      NODE_ENV: production
+      APP_URL: ${APP_URL:?Set APP_URL}
+      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      R2_BUCKET: ${R2_BUCKET:-my-qr-uploads}
+    networks: [outbound]
+  db:
+    image: ${DB_IMAGE:-my-qr-db}:${DB_IMAGE_TAG:-17}
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: my_qr
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Set POSTGRES_ADMIN_PASSWORD in .env.local}
+      POSTGRES_APP_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.local}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks: [database]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U postgres -d my_qr']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    # No host ports: only app/migrate containers can reach PostgreSQL.
+  migrate:
+    image: ${APP_IMAGE:-my-qr-app}:${IMAGE_TAG:-latest}
+    command: [bun, ./node_modules/prisma/build/index.js, migrate, deploy]
+    environment:
+      DATABASE_URL: postgresql://qr:${POSTGRES_PASSWORD}@db:5432/my_qr
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [database]
+    restart: 'no'
+  app:
+    image: ${APP_IMAGE:-my-qr-app}:${IMAGE_TAG:-latest}
+    labels:
+      com.centurylinklabs.watchtower.enable: "true"
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://qr:${POSTGRES_PASSWORD}@db:5432/my_qr
+      HOSTNAME: 0.0.0.0
+      PORT: '3000'
+      APP_URL: ${APP_URL:?Set APP_URL}
+      PUBLIC_URL: ${PUBLIC_URL:?Set PUBLIC_URL}
+      VISITOR_SECRET: ${VISITOR_SECRET:?Set VISITOR_SECRET}
+      CF_ACCESS_TEAM: ${CF_ACCESS_TEAM:-}
+      CF_ACCESS_AUD: ${CF_ACCESS_AUD:-}
+      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      R2_BUCKET: ${R2_BUCKET:-my-qr-uploads}
+      S3_ENDPOINT: ${S3_ENDPOINT:?Set S3_ENDPOINT}
+      S3_INTERNAL_ENDPOINT: http://seaweedfs:8333
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?Set S3_ACCESS_KEY_ID}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?Set S3_SECRET_ACCESS_KEY}
+      S3_BUCKET: ${S3_BUCKET:-my-qr}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      storage-init: { condition: service_completed_successfully }
+      upload-init: { condition: service_completed_successfully }
+    ports: ['${WEB_BIND_ADDRESS:-0.0.0.0}:${WEB_PORT:-3000}:3000']
+    networks: [database, outbound]
+    init: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+  worker:
+    image: ${APP_IMAGE:-my-qr-app}:${IMAGE_TAG:-latest}
+    labels:
+      com.centurylinklabs.watchtower.enable: "true"
+    command: [bun, scripts/transfer-worker.ts]
+    stop_grace_period: 35m
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://qr:${POSTGRES_PASSWORD}@db:5432/my_qr
+      APP_URL: ${APP_URL:?Set APP_URL}
+      PUBLIC_URL: ${PUBLIC_URL:?Set PUBLIC_URL}
+      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      R2_BUCKET: ${R2_BUCKET:-my-qr-uploads}
+      S3_ENDPOINT: ${S3_ENDPOINT:?Set S3_ENDPOINT}
+      S3_INTERNAL_ENDPOINT: http://seaweedfs:8333
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?Set S3_ACCESS_KEY_ID}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?Set S3_SECRET_ACCESS_KEY}
+      S3_BUCKET: ${S3_BUCKET:-my-qr}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      storage-init: { condition: service_completed_successfully }
+      upload-init: { condition: service_completed_successfully }
+    networks: [database, outbound]
+    init: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+  watchtower:
+    image: containrrr/watchtower:1.7.1
+    profiles: [watchtower]
+    restart: unless-stopped
+    command: [--label-enable, --cleanup, --interval, '${WATCHTOWER_POLL_INTERVAL:-300}']
+    environment:
+      REPO_USER: ${WATCHTOWER_REPO_USER:-}
+      REPO_PASS: ${WATCHTOWER_REPO_PASS:-}
+      DOCKER_API_VERSION: '1.44'
+    volumes: [/var/run/docker.sock:/var/run/docker.sock]
+    networks: [outbound]
+
+networks:
+  database:
+    internal: true
+  outbound: {}
+volumes:
+  postgres_data: {}
+  seaweed_data: {}

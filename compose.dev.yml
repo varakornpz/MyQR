@@ -1,0 +1,7 @@
+# Local development only: expose DB on loopback, never 0.0.0.0.
+services:
+  db:
+    ports: ['127.0.0.1:54329:5432']
+    networks: [database, dev_loopback]
+networks:
+  dev_loopback: {}

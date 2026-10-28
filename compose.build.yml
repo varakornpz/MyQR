@@ -1,0 +1,14 @@
+# Local development/build only. Production pulls registry images.
+services:
+  db:
+    build: ./docker/postgres
+  app:
+    build: .
+  worker:
+    build: .
+  migrate:
+    build: .
+  storage-init:
+    build: .
+  upload-init:
+    build: .

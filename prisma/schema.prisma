@@ -1,0 +1,130 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum QrKind {
+  LINK
+  IMAGE
+  VIDEO
+}
+
+enum AssetStatus {
+  PENDING
+  PROCESSING
+  FAILED
+  READY
+}
+
+model User {
+  id              String        @id @default(uuid()) @db.Uuid
+  subject         String        @unique
+  email           String
+  createdAt       DateTime      @default(now()) @db.Timestamptz(3)
+  qrCodes         QrCode[]
+  assets          Asset[]
+  settingsUpdated AppSettings[]
+}
+
+model Asset {
+  id          String      @id @default(uuid()) @db.Uuid
+  ownerId     String      @db.Uuid
+  owner       User        @relation(fields: [ownerId], references: [id])
+  objectKey   String      @unique
+  uploadKey   String      @unique
+  filename    String
+  contentType String
+  size        Int
+  status      AssetStatus @default(PENDING)
+  createdAt   DateTime    @default(now()) @db.Timestamptz(3)
+  qrCodes     QrCode[]
+  uploadStore String      @default("SEAWEEDFS")
+  sha256      String?
+  transfer    AssetTransfer?
+
+  @@unique([id, ownerId])
+  @@index([ownerId, createdAt])
+}
+
+model QrCode {
+  id          String      @id @default(uuid()) @db.Uuid
+  slug        String      @unique
+  title       String
+  kind        QrKind
+  destination String?
+  assetId     String?     @db.Uuid
+  asset       Asset?      @relation(fields: [assetId, ownerId], references: [id, ownerId], onDelete: Restrict)
+  ownerId     String      @db.Uuid
+  owner       User        @relation(fields: [ownerId], references: [id])
+  expiresAt   DateTime    @db.Timestamptz(3)
+  enabled     Boolean     @default(true)
+  createdAt   DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime    @updatedAt @db.Timestamptz(3)
+  opens       OpenEvent[]
+
+  @@index([ownerId, createdAt])
+  @@index([assetId, ownerId])
+}
+
+model OpenEvent {
+  id          String   @id @default(uuid()) @db.Uuid
+  qrId        String   @db.Uuid
+  qr          QrCode   @relation(fields: [qrId], references: [id], onDelete: Cascade)
+  visitorHash String
+  window      Int
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([qrId, visitorHash, window])
+  @@index([qrId, createdAt])
+}
+
+model RateLimit {
+  key       String   @id
+  count     Int      @default(1)
+  expiresAt DateTime @db.Timestamptz(3)
+
+  @@index([expiresAt])
+}
+
+model AppSettings {
+  id                  String   @id @default("app")
+  defaultValidityDays Int      @default(30)
+  maxImageMb          Int      @default(10)
+  maxVideoMb          Int      @default(250)
+  mediaUrlTtlSeconds  Int      @default(900)
+  version             Int      @default(1)
+  updatedAt           DateTime @updatedAt @db.Timestamptz(3)
+  updatedById         String?  @db.Uuid
+  updatedBy           User?    @relation(fields: [updatedById], references: [id], onDelete: Restrict)
+
+  @@index([updatedById])
+}
+
+enum TransferState {
+  QUEUED
+  RUNNING
+  DONE
+  FAILED
+}
+
+model AssetTransfer {
+  assetId     String        @id @db.Uuid
+  asset       Asset         @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  sourceKey   String
+  sourceETag  String
+  state       TransferState @default(QUEUED)
+  attempts    Int           @default(0)
+  availableAt DateTime      @default(now()) @db.Timestamptz(3)
+  leaseUntil  DateTime?     @db.Timestamptz(3)
+  leaseToken  String?       @db.Uuid
+  lastError   String?
+  createdAt   DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime      @updatedAt @db.Timestamptz(3)
+
+  @@index([state, availableAt])
+  @@index([state, leaseUntil])
+}
