@@ -23,7 +23,8 @@
     "test:media": "bun tests/media.integration.ts",
     "worker": "bun scripts/transfer-worker.ts",
     "worker:once": "bun scripts/transfer-worker.ts --once",
-    "r2:setup": "bun scripts/r2-setup.ts"
+    "r2:setup": "bun scripts/r2-setup.ts",
+    "test:public-http": "bun tests/public-http.integration.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1158.0",

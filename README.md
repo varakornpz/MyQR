@@ -118,6 +118,10 @@ Use one app hostname, `qr.varakorn.net`, with `APP_URL` and `PUBLIC_URL` set to
 4. Only if previously printed QR codes use `/q/*`, add that exact legacy path bypass;
    it only redirects to `/public/[slug]`. New codes use `/public/[slug]` directly.
 
+More-specific path applications override the hostname application; see the
+[Cloudflare application paths guide](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/app-paths/)
+and [Bypass policy documentation](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/).
+
 These paths share one origin: path separation is not browser security isolation.
 Backend APIs independently verify Access JWTs and ownership. Public handlers expose
 only the selected QR content and never use creator identity. Script nonces, escaped
@@ -285,3 +289,29 @@ refreshes and video range requests do not count as new opens. Raw IPs are not st
 
 See `docs/database-review.md` for the post-migration review and `docs/design.md` for
 the compact UI design decisions.
+
+
+## Public-route security regression checks
+
+`bun run test:public-http` is an opt-in fixture for a **disposable**, network-isolated
+production-mode app and PostgreSQL instance, not your development or production DB.
+It requires `RUN_PUBLIC_HTTP_FIXTURE=true`, a loopback `DATABASE_URL`, and optional
+`FIXTURE_HTTP_ORIGIN` (default `http://127.0.0.1:3000`). The app fixture must have
+`APP_URL=PUBLIC_URL=https://qr.example.test`, a dummy `VISITOR_SECRET`, and
+`DEV_AUTH_ENABLED=true` to verify that this flag cannot enable production login bypass.
+Apply migrations to the fresh fixture DB before starting the built app.
+
+Validated locally: 27 unit tests, TypeScript, production build, and production HTTP
+checks covering escaped titles, matching fresh script nonces, minimal public JSON,
+count deduplication, rejected cross-origin calls, invalid capabilities, protected
+API authentication, and legacy redirects. The storage integration test is opt-in
+and was skipped in this focused run. The sandbox used no external network and dummy
+identities only; dependency paths reused from a read-only local image caused
+standalone trace warnings specific to that test layout. The deployment Dockerfile
+also copies the full installed dependencies.
+
+This is a focused public/admin boundary review using the official
+[Cloudflare security audit skill](https://github.com/cloudflare/security-audit-skill),
+not a full codebase audit. Live Access policies, browser playback/CORS, the existing
+proxy/firewall, and Caddy template validation remain deployment checks; no live
+Cloudflare/R2 account was accessed for these tests.
