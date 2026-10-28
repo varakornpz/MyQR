@@ -12,6 +12,7 @@ export async function POST(request: Request, context: { params: Promise<{ slug: 
     sameOrigin(request, true);
     const { slug } = await context.params;
     const qr = await availableQr(slug);
+    await limit(`public:${qr.id}`, 300);
     const jar = await cookies();
     const secret = visitorSecret();
     const visitorId = readVisitor(jar.get(VISITOR_COOKIE)?.value, secret) ?? newVisitor(secret).id;

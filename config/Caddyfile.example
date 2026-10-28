@@ -1,11 +1,27 @@
-# Run on your existing proxy host. Set MEDIA_DOMAIN and MEDIA_UPSTREAM in
-# that proxy's environment, e.g. media.example.com and 192.168.1.50:8333.
-# This hostname uses DNS-only and a publicly trusted TLS certificate.
+# On the separate proxy host: MEDIA_DOMAIN=media.varakorn.net,
+# MEDIA_UPSTREAM=LXC_IP:8333, S3_BUCKET=my-qr (default below).
+# Use DNS-only + publicly trusted HTTPS. The LXC S3 port accepts only this proxy.
 {$MEDIA_DOMAIN} {
-    reverse_proxy {$MEDIA_UPSTREAM} {
-        header_up Host {http.request.host}
+    @publicMedia {
+        method GET HEAD OPTIONS
+        path /{$S3_BUCKET:my-qr}/media/*
+    }
+    handle @publicMedia {
+        header {
+            X-Content-Type-Options nosniff
+            Referrer-Policy no-referrer
+            X-Frame-Options DENY
+            Cache-Control "private, no-store"
+            Content-Security-Policy "default-src 'none'; sandbox"
+        }
+        reverse_proxy {$MEDIA_UPSTREAM} {
+            header_up Host {http.request.host}
+        }
+    }
+    handle {
+        respond "Not found" 404
     }
 }
-# Existing Cloudflare Tunnel -> proxy -> LXC web routing uses the separate
-# WEB_PORT (default 3000). Preserve Host and Cf-Access-Jwt-Assertion there.
-# Do not route the media hostname through the public Tunnel.
+# Cloudflare Tunnel -> existing proxy -> Next.js WEB_PORT is a separate route.
+# Preserve Host and Cf-Access-Jwt-Assertion on the Next.js route. Never expose
+# SeaweedFS filer/master/admin ports or route media through the public Tunnel.

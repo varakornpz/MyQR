@@ -1,7 +1,7 @@
 import 'server-only';
 import { db } from './db';
 import { HttpError } from './http';
-import { isAvailable, signedTtl } from '@/lib/policy';
+import { isAvailable, signedTtl, safeDestination } from '@/lib/policy';
 import { getSettings } from './app-settings';
 import { mediaUrl } from './storage';
 
@@ -14,7 +14,12 @@ export async function availableQr(slug: string) {
 }
 
 export async function publicContent(qr: Awaited<ReturnType<typeof availableQr>>) {
-  if (qr.kind === 'LINK') return { kind: qr.kind, url: qr.destination, contentType: null, ttl: null };
+  if (qr.kind === 'LINK') {
+    // Recheck stored values at the output boundary, including legacy/imported data.
+    let url: string;
+    try { url = safeDestination(qr.destination ?? ''); } catch { throw new HttpError(404, 'This link is unavailable.'); }
+    return { kind: qr.kind, url, contentType: null, ttl: null };
+  }
   if (qr.asset?.status === 'PROCESSING') throw new HttpError(503, 'This file is processing. Please try again shortly.');
   if (qr.asset?.status === 'FAILED') throw new HttpError(503, 'This file is unavailable. Please contact its creator.');
   if (!qr.asset || qr.asset.status !== 'READY') throw new HttpError(404, 'The file is not ready.');

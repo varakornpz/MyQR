@@ -209,7 +209,18 @@ See [Cloudflare video policy](https://developers.cloudflare.com/fundamentals/ref
 Your media proxy needs public reachability and a browser-trusted TLS certificate;
 preserve Host/path/query, support Range, and disable caching of signed responses.
 `config/Caddyfile.example` illustrates the direct media route; keep the web route in
-your existing proxy. The app CSP reads both storage origins at runtime.
+your existing proxy. The media route permits only GET/HEAD/OPTIONS under the final
+`/<bucket>/media/*` prefix; it rejects uploads, bucket listing and staging paths.
+SeaweedFS must still validate every S3 signature. Restrict the LXC S3 port to the proxy
+and private app/worker traffic; do not expose master/filer/admin ports. The app and
+worker currently share an S3 credential; separate least-privilege keys are a future
+hardening step. This template does not configure your firewall or existing proxy.
+
+The app CSP uses a fresh script nonce per HTML response, requires dynamic rendering
+and disables shared HTML caching. Inline styles remain permitted for the current UI
+and Video.js. A path-scoped visitor cookie is for counting, not an authentication
+boundary. Anonymous API responses contain only public content, and malformed QR
+capabilities are rejected before inserting rate-limit records.
 
 ## Self-hosting and GitHub deployment
 
