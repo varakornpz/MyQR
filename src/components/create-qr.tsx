@@ -61,7 +61,6 @@ export function CreateQr({ origin, storageReady, maxImageMb, maxVideoMb, default
   }
 
   return <section id="create" className="create-section">
-    <div className="section-heading"><div><h2>Create QR code</h2><p>Choose content and set an expiry.</p></div></div>
     <div className="create-grid">
       <form onSubmit={submit} className="create-form">
         <fieldset disabled={Boolean(busy)}><legend className="sr-only">QR details</legend>
