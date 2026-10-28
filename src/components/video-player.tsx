@@ -20,7 +20,7 @@ export default function VideoPlayer({ src, type }: { src: string; type: string }
       // QuickTime/H.264 may use the native MP4 handler when the browser does
       // not advertise video/quicktime. This never converts unsupported codecs.
       const sourceType = type === 'video/quicktime' && !document.createElement('video').canPlayType(type) ? 'video/mp4' : type;
-      player = videojs(element, { controls: true, responsive: true, fluid: true, preload: 'metadata', playsinline: true, sources: [{ src, type: sourceType }], html5: { vhs: { overrideNative: false } } });
+      player = videojs(element, { controls: true, experimentalSvgIcons: true, playbackRates: [0.5, 1, 1.5, 2], responsive: true, fluid: true, preload: 'metadata', playsinline: true, sources: [{ src, type: sourceType }], html5: { vhs: { overrideNative: false } } });
       player.on('error', () => { if (!stopped) setFailed(true); });
       player.one('loadedmetadata', () => {
         if (state.current.time) player?.currentTime(state.current.time);
