@@ -8,7 +8,7 @@ describe('image build stamp', () => {
   it('uses the image timestamp in Bangkok time and leaves it unchanged on rerender', () => {
     vi.stubEnv('NODE_ENV', 'production'); mocks.read.mockReturnValue('{"builtAt":"2026-10-28T18:30:00Z"}');
     const html = renderToStaticMarkup(<BuildStamp/>);
-    expect(html).toContain('v1.0'); expect(html).toContain('29 Oct 2026, 01:30'); expect(html).toContain('(GMT+7)');
+    expect(html).toContain('v1.0.1'); expect(html).toContain('29 Oct 2026, 01:30'); expect(html).toContain('(GMT+7)');
     expect(renderToStaticMarkup(<BuildStamp/>)).toBe(html);
   });
   it('does not invent a build date when metadata is missing', () => {

@@ -52,7 +52,13 @@ describe.skipIf(process.env.RUN_STORAGE_INTEGRATION !== 'true')('durable hybrid 
       const ready = await db.asset.findUniqueOrThrow({ where: { id: asset.id } });
       expect(ready.status).toBe('READY'); expect(ready.sha256).toBe(createHash('sha256').update(bytes).digest('hex'));
       expect((await db.assetTransfer.findUniqueOrThrow({ where: { assetId: asset.id } })).state).toBe('QUEUED');
-      await db.assetTransfer.update({ where: { assetId: asset.id }, data: { availableAt: new Date() } });
+      // Exhausted cleanup can be manually requeued without changing READY or
+      // recopying already-published media.
+      await db.assetTransfer.update({ where: { assetId: asset.id }, data: { state: 'FAILED', attempts: 8 } });
+      await queueTransfer(db, ready);
+      const retryCleanup = await db.assetTransfer.findUniqueOrThrow({ where: { assetId: asset.id } });
+      expect(retryCleanup.state).toBe('QUEUED'); expect(retryCleanup.attempts).toBe(0);
+      expect((await db.asset.findUniqueOrThrow({ where: { id: asset.id } })).status).toBe('READY');
       expect(await processTransfer(db, (await claimTransfer(db))!)).toBe(true);
       expect((await db.assetTransfer.findUniqueOrThrow({ where: { assetId: asset.id } })).state).toBe('DONE');
       await expect(source.send(new HeadObjectCommand({ Bucket: stagingBucket(), Key: frozenKey }))).rejects.toMatchObject({ $metadata: { httpStatusCode: 404 } });

@@ -334,3 +334,12 @@ The footer reads the version from package.json and the timestamp from build-info
 generated during the image build. GitHub passes APP_BUILD_DATE to docker build; no new
 GitHub secret or server .env variable is required. Times display in Asia/Bangkok
 (GMT+7). Development runs show Local development. See CHANGELOG.md for release notes.
+
+
+Version 1.0.1 opens QR details after creation instead of leaving a resubmittable
+form. File storage remains visible for READY files. R2 cleanup can still be pending
+or need attention while SeaweedFS serves the published file; the owner can retry
+failed cleanup independently. Location labels reflect the transfer worker journal,
+not live HEAD requests against storage, so out-of-band deletion/lifecycle changes
+are not independently detected. Public APIs do not expose these owner-only details.
+Video.js uses SVG controls to work with the existing strict font CSP.
