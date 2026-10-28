@@ -20,6 +20,7 @@ try {
   const fixtures = [
     { kind: 'IMAGE', contentType: 'image/png', filename: 'test.png', data: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXioAAAAASUVORK5CYII=', 'base64') },
     { kind: 'VIDEO', contentType: 'video/webm', filename: 'test.webm', data: await readFile(new URL('./fixtures/flower.webm', import.meta.url)) },
+    { kind: 'VIDEO', contentType: 'video/quicktime', filename: 'test.mov', data: await readFile(new URL('./fixtures/quicktime.mov', import.meta.url)) },
   ];
   for (const f of fixtures) {
     let assetId: string | undefined; let qrId: string | undefined;
