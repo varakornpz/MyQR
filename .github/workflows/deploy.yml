@@ -1,112 +1,78 @@
-name: Build and deploy
+name: Build and push images
 on:
   push:
     branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
-  packages: write
 concurrency:
-  group: my-qr-production
+  group: my-qr-image-release
   cancel-in-progress: false
 jobs:
-  release:
+  publish:
     runs-on: ubuntu-latest
     environment: production
-    timeout-minutes: 60
+    timeout-minutes: 45
+    env:
+      REGISTRY_IP: ${{ secrets.REGISTRY_IP }}
+      REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
+      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Check production deployment configuration
+      - uses: actions/checkout@v6
+      - name: Check registry and Tailscale settings
         env:
-          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
-          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
-          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
           TS_CLIENT: ${{ vars.TS_OAUTH_CLIENT_ID }}
           TS_SECRET: ${{ secrets.TS_OAUTH_SECRET }}
-          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
         run: |
-          for name in DEPLOY_HOST DEPLOY_USER DEPLOY_PATH TS_CLIENT TS_SECRET SSH_KEY KNOWN_HOSTS; do
+          for name in REGISTRY_IP TS_CLIENT TS_SECRET; do
             if [[ -z "${!name}" ]]; then
-              echo "::error::Missing production environment setting: $name (see docs/deployment.md)"
+              echo "::error::Missing production setting: $name (see docs/deployment.md)"
               exit 1
             fi
           done
+          # Host/IP only. The port and image names are controlled by this workflow.
+          [[ "$REGISTRY_IP" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          if [[ -n "$REGISTRY_USERNAME" || -n "$REGISTRY_PASSWORD" ]]; then
+            [[ -n "$REGISTRY_USERNAME" && -n "$REGISTRY_PASSWORD" ]]
+          fi
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.3.14
       - run: bun install --frozen-lockfile
       - run: bun run db:generate && bunx next typegen && bun run typecheck && bun run test
-      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Image name
-        id: image
-        env:
-          REPOSITORY: ${{ github.repository }}
-        run: echo "name=ghcr.io/${REPOSITORY,,}" >> "$GITHUB_OUTPUT"
-      - name: Build application and worker on GitHub
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.image.outputs.name }}:${{ github.sha }}
-          cache-from: type=gha,scope=app
-          cache-to: type=gha,mode=max,scope=app
-      - name: Build PostgreSQL initialization image on GitHub
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          context: docker/postgres
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.image.outputs.name }}-postgres:17
-          cache-from: type=gha,scope=postgres
-          cache-to: type=gha,mode=max,scope=postgres
       - uses: tailscale/github-action@99a8333667fff04fdd6cffb46dfd409f8329a7bf # v4
         with:
           oauth-client-id: ${{ vars.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
           tags: tag:ci
-      - name: Configure pinned SSH identity
-        env:
-          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+      - name: Allow the private HTTP registry on this temporary runner
         run: |
-          install -d -m 700 ~/.ssh
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
-          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          chmod 600 ~/.ssh/id_ed25519 ~/.ssh/known_hosts
-      - name: Deliver configuration and prepare database/storage
+          if [[ ! -f /etc/docker/daemon.json ]]; then
+            echo '{}' | sudo tee /etc/docker/daemon.json > /dev/null
+          fi
+          sudo cat /etc/docker/daemon.json | jq --arg registry "$REGISTRY_IP:5000" '."insecure-registries" = ((."insecure-registries" // []) + [$registry] | unique)' > /tmp/my-qr-docker-daemon.json
+          sudo install -m 600 /tmp/my-qr-docker-daemon.json /etc/docker/daemon.json
+          sudo systemctl restart docker
+          attempt=0
+          until docker info > /dev/null 2>&1; do
+            attempt=$((attempt + 1))
+            if (( attempt >= 30 )); then exit 1; fi
+            sleep 1
+          done
+      - name: Registry login when authentication is enabled
+        if: env.REGISTRY_USERNAME != ''
+        run: printf '%s' "$REGISTRY_PASSWORD" | docker login "$REGISTRY_IP:5000" --username "$REGISTRY_USERNAME" --password-stdin
+      - name: Build images on GitHub
         env:
-          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
-          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
-          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
-          IMAGE: ${{ steps.image.outputs.name }}
           RELEASE: ${{ github.sha }}
         run: |
-          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9.-]+$ ]]
-          [[ "$DEPLOY_USER" =~ ^[a-zA-Z0-9_-]+$ ]]
-          [[ "$DEPLOY_PATH" =~ ^/[a-zA-Z0-9_./-]+$ ]]
-          tar -czf /tmp/my-qr-deploy.tar.gz compose.yml .env.example deploy
-          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$DEPLOY_USER@$DEPLOY_HOST" "mkdir -p '$DEPLOY_PATH'"
-          scp -o BatchMode=yes -o StrictHostKeyChecking=yes /tmp/my-qr-deploy.tar.gz "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/release.tar.gz"
-          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$DEPLOY_USER@$DEPLOY_HOST" "cd '$DEPLOY_PATH' && tar -xzf release.tar.gz && bash deploy/release.sh prepare '$RELEASE' '$IMAGE'"
-      - name: Publish latest only after migration succeeds
+          docker build -t "$REGISTRY_IP:5000/my-qr:$RELEASE" -t "$REGISTRY_IP:5000/my-qr:latest" .
+          docker build -t "$REGISTRY_IP:5000/my-qr-db:17" docker/postgres
+      - name: Push images for Watchtower
         env:
-          IMAGE: ${{ steps.image.outputs.name }}
-          RELEASE: ${{ github.sha }}
-        run: docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE:$RELEASE"
-      - name: Apply ports/config and start app/worker
-        env:
-          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
-          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
-          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
-          IMAGE: ${{ steps.image.outputs.name }}
           RELEASE: ${{ github.sha }}
         run: |
-          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$DEPLOY_USER@$DEPLOY_HOST" "cd '$DEPLOY_PATH' && bash deploy/release.sh activate '$RELEASE' '$IMAGE'"
+          # Publish the DB bootstrap image before the first app release is available.
+          docker push "$REGISTRY_IP:5000/my-qr-db:17"
+          docker push "$REGISTRY_IP:5000/my-qr:$RELEASE"
+          docker push "$REGISTRY_IP:5000/my-qr:latest"

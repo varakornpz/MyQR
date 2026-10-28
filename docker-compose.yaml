@@ -17,6 +17,7 @@ services:
     security_opt: [no-new-privileges:true]
     stop_grace_period: 30s
   storage-init:
+    profiles: [tools]
     image: ${APP_IMAGE:-my-qr-app}:${IMAGE_TAG:-latest}
     command: [bun, scripts/storage-setup.ts]
     restart: 'no'
@@ -32,6 +33,7 @@ services:
       seaweedfs: { condition: service_started }
     networks: [outbound]
   upload-init:
+    profiles: [tools]
     image: ${APP_IMAGE:-my-qr-app}:${IMAGE_TAG:-latest}
     command: [bun, scripts/r2-setup.ts]
     restart: 'no'
@@ -61,8 +63,9 @@ services:
       retries: 10
     # No host ports: only app/migrate containers can reach PostgreSQL.
   migrate:
+    profiles: [tools]
     image: ${APP_IMAGE:-my-qr-app}:${IMAGE_TAG:-latest}
-    command: [bun, ./node_modules/prisma/build/index.js, migrate, deploy]
+    command: [bun, scripts/container-start.ts, migrate]
     environment:
       DATABASE_URL: postgresql://qr:${POSTGRES_PASSWORD}@db:5432/my_qr
     depends_on:
@@ -70,12 +73,14 @@ services:
     networks: [database]
     restart: 'no'
   app:
+    command: [bun, scripts/container-start.ts, app]
     image: ${APP_IMAGE:-my-qr-app}:${IMAGE_TAG:-latest}
     labels:
       com.centurylinklabs.watchtower.enable: "true"
     restart: unless-stopped
     environment:
       NODE_ENV: production
+      STORAGE_SETUP_ON_START: ${STORAGE_SETUP_ON_START:-true}
       DATABASE_URL: postgresql://qr:${POSTGRES_PASSWORD}@db:5432/my_qr
       HOSTNAME: 0.0.0.0
       PORT: '3000'
@@ -95,9 +100,8 @@ services:
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?Set S3_SECRET_ACCESS_KEY}
       S3_BUCKET: ${S3_BUCKET:-my-qr}
     depends_on:
-      migrate: { condition: service_completed_successfully }
-      storage-init: { condition: service_completed_successfully }
-      upload-init: { condition: service_completed_successfully }
+      db: { condition: service_healthy }
+      seaweedfs: { condition: service_started }
     ports: ['${WEB_BIND_ADDRESS:-0.0.0.0}:${WEB_PORT:-3000}:3000']
     networks: [database, outbound]
     init: true
@@ -107,7 +111,7 @@ services:
     image: ${APP_IMAGE:-my-qr-app}:${IMAGE_TAG:-latest}
     labels:
       com.centurylinklabs.watchtower.enable: "true"
-    command: [bun, scripts/transfer-worker.ts]
+    command: [bun, scripts/container-start.ts, worker]
     stop_grace_period: 35m
     restart: unless-stopped
     environment:
@@ -126,9 +130,8 @@ services:
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?Set S3_SECRET_ACCESS_KEY}
       S3_BUCKET: ${S3_BUCKET:-my-qr}
     depends_on:
-      migrate: { condition: service_completed_successfully }
-      storage-init: { condition: service_completed_successfully }
-      upload-init: { condition: service_completed_successfully }
+      db: { condition: service_healthy }
+      seaweedfs: { condition: service_started }
     networks: [database, outbound]
     init: true
     security_opt: [no-new-privileges:true]

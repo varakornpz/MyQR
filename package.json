@@ -15,7 +15,7 @@
     "db:migrate": "prisma migrate deploy",
     "db:dev": "prisma migrate dev",
     "db:studio": "prisma studio",
-    "db:up": "docker compose --env-file .env.local -f compose.yml -f compose.build.yml -f compose.dev.yml up -d db",
+    "db:up": "docker compose --env-file .env.local -f docker-compose.yaml -f compose.build.yml -f compose.dev.yml up -d db",
     "maintenance": "bun scripts/maintenance.ts",
     "storage:up": "docker compose --env-file .env.local up -d seaweedfs",
     "storage:setup": "bun scripts/storage-setup.ts",

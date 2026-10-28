@@ -1,89 +1,126 @@
-# GitHub -> Tailscale -> server -> Watchtower
+# GitHub -> HTTP registry over Tailscale -> Watchtower
 
 Repository: https://github.com/varakornpz/MyQR
 
-Pushes to `main` run `.github/workflows/deploy.yml`. GitHub installs pinned Bun,
-generates route/Prisma types, checks TypeScript and unit tests, then builds app/worker
-and DB initialization images for amd64/arm64. Images go to GHCR. No build happens on LXC.
-Actions are pinned to immutable official commit SHAs.
+The server needs exactly two project files: **`docker-compose.yaml` and `.env`**.
+All application code, migrations, startup scripts and worker code are inside images.
+No SSH, SCP, GHCR or file delivery from GitHub is involved.
 
-CI joins Tailscale as ephemeral `tag:ci`, transfers only `compose.yml`, `.env.example`
-and `deploy/` over SSH, pulls the immutable SHA image, starts DB/storage, and runs the
-migration plus bucket-policy initialization. Only if all gates succeed is `latest`
-published. Existing Watchtower can then pull app/worker updates. CI also reconciles
-app/worker with Compose to apply changed ports/env and to bootstrap an empty server.
-Only app/worker have auto-update labels; DB and storage upgrades are deliberate.
-Keep schema releases additive/backward compatible because old containers run during
-migration and rolling replacement. Destructive schema changes need a staged release.
+## Image publishing
 
-## First server setup
+A push to `main` runs `.github/workflows/deploy.yml` on a GitHub-hosted Ubuntu runner:
 
-1. Install Docker Engine + Compose, Tailscale and your existing reverse proxy routing.
-2. Create a deployment directory, e.g. `/opt/my-qr`, owned by the deployment SSH user.
-3. Copy `.env.example` to `.env` there and fill real DB/visitor/S3/R2/Access values.
-   Set HTTPS admin/public/media origins. Keep `R2_ENDPOINT` empty. Do not commit `.env`.
-4. Set `WEB_BIND_ADDRESS` to the LXC interface reachable by the proxy (`0.0.0.0` by
-   default), `WEB_PORT` as desired. Set `MEDIA_BIND_ADDRESS`/`MEDIA_PORT` for the direct
-   media proxy. Database is never published. Internal app port stays 3000.
-5. Create the dedicated private R2 Standard bucket. Its admin setup credentials must
-   support CORS/lifecycle policy writes for `upload-init`. These policies are managed
-   for this bucket only. The source/target storage credentials stay on the server.
-6. If GHCR packages are private, `docker login ghcr.io` as the deployment user using
-   a `read:packages` token. Configure the existing Watchtower with its own read access
-   to the same registry (the Docker login is not automatically inherited by Watchtower).
-   `.env` includes optional `WATCHTOWER_REPO_USER/PASS` for the provided instance.
-7. Existing Watchtower must monitor containers labeled
-   `com.centurylinklabs.watchtower.enable=true`. Do not run a duplicate instance.
-   If none exists, opt in with `docker compose --env-file .env --profile watchtower up -d watchtower`.
-   Watchtower controls Docker through its socket and should remain private.
-8. Set the GitHub `production` environment variables/secrets below, then push main
-   or trigger the workflow. No server `.env` is transferred by the workflow.
+1. Validate registry/Tailscale settings, install pinned Bun, generate types and run checks.
+2. Join Tailscale as `tag:ci` and configure this ephemeral runner's Docker daemon to
+   allow the specific HTTP registry `${REGISTRY_IP}:5000`.
+3. Build the app/worker image and PostgreSQL initialization image on GitHub.
+4. Push `${REGISTRY_IP}:5000/my-qr:${GITHUB_SHA}`, `my-qr:latest` and `my-qr-db:17`.
+5. The server's Watchtower later pulls `my-qr:latest` for the labeled app and worker.
 
-## GitHub environment: production
+Images use the native architecture of GitHub's `ubuntu-latest` runner (linux/amd64).
+If the target is ARM, change the workflow to an ARM runner or an appropriate cross-build.
+The registry is an existing HTTP Docker registry on your tailnet; this Compose file
+neither creates nor exposes one. Tailscale must be reachable by both runner and server.
 
-Variables:
+GitHub `production` environment settings (repository secrets also work):
 
-| Name | Value |
-| --- | --- |
-| `TS_OAUTH_CLIENT_ID` | Tailscale OAuth client ID authorized for `tag:ci`. |
-| `DEPLOY_HOST` | Server Tailscale IPv4 or MagicDNS hostname. |
-| `DEPLOY_USER` | SSH user with Docker permission and deployment directory access. |
-| `DEPLOY_PATH` | Absolute directory, e.g. `/opt/my-qr` (letters/digits/slashes/dot/underscore/hyphen). |
+| Kind | Name | Purpose |
+| --- | --- | --- |
+| Secret | `REGISTRY_IP` | Registry host/IP only, without scheme or `:5000`. |
+| Variable | `TS_OAUTH_CLIENT_ID` | OAuth client ID authorized for `tag:ci`. |
+| Secret | `TS_OAUTH_SECRET` | Matching OAuth secret. |
+| Optional secret | `REGISTRY_USERNAME` | Only if the registry requires authentication. |
+| Optional secret | `REGISTRY_PASSWORD` | Matching registry password. |
 
-Secrets:
+Tailscale ACLs must allow `tag:ci` -> registry TCP 5000 and server -> registry TCP 5000.
+No SSH key, deployment host/path or GitHub Packages token is needed. Cloudflare/DB/media
+credentials stay only in the server's `.env`. The registry is reachable only through
+the trusted tailnet or private routes, not through a public HTTP listener.
 
-| Name | Value |
-| --- | --- |
-| `TS_OAUTH_SECRET` | OAuth secret allowed to create tagged ephemeral CI nodes. |
-| `DEPLOY_SSH_KEY` | Deployment private SSH key authorized on that server. |
-| `DEPLOY_KNOWN_HOSTS` | Verified SSH host-key entry for `DEPLOY_HOST`; obtain out of band. |
+## First manual server setup
 
-`GITHUB_TOKEN` is supplied automatically with packages write permission. Tailscale
-policy must grant `tag:ci` access to that server's SSH port; this workflow uses regular
-OpenSSH over Tailscale, not Tailscale SSH. Strict host-key checking remains enabled.
-The server's private registry login is set up once outside GitHub; CI never copies
-Cloudflare, DB or storage secrets to it.
+1. Install Docker Engine + Compose and connect the host to Tailscale.
+2. Add your exact registry to the server Docker daemon configuration, merging with
+   existing settings rather than replacing them. For example:
 
-[Official Tailscale action docs](https://tailscale.com/docs/integrations/github/github-action).
-[Watchtower registry authentication](https://containrrr.dev/watchtower/private-registries/).
+   ```json
+   { "insecure-registries": ["100.64.0.10:5000"] }
+   ```
 
-## Failures and rollback
+   On Linux this is `/etc/docker/daemon.json`. Restart Docker after configuring it,
+   allowing for any impact to other containers. Use your actual registry Tailscale IP.
+3. Place the repository's `docker-compose.yaml` in your chosen server directory.
+   Copy `.env.example` to `.env` in that same directory. These are the only project
+   files required on the server; no source checkout, Dockerfile, Bun installation or
+   deployment scripts are needed there.
+4. Set `APP_IMAGE=YOUR_REGISTRY_IP:5000/my-qr` and
+   `DB_IMAGE=YOUR_REGISTRY_IP:5000/my-qr-db`, `IMAGE_TAG=latest`, `DB_IMAGE_TAG=17`.
+   Fill DB passwords, visitor secret, HTTPS origins, SeaweedFS and real R2/Access config.
+   Keep `R2_ENDPOINT` empty. Create the dedicated private R2 Standard bucket first.
+5. Set `WEB_BIND_ADDRESS`/`WEB_PORT` for your proxy -> LXC web connection and
+   `MEDIA_BIND_ADDRESS`/`MEDIA_PORT` for the direct HTTPS media route. The default web
+   bind is `0.0.0.0:3000`. Only allow the intended proxy/private network to reach these
+   ports. PostgreSQL and management interfaces are not published.
+6. If the registry is authenticated, run `docker login YOUR_REGISTRY_IP:5000` once on
+   the server. Watchtower also needs credentials; set `WATCHTOWER_REPO_USER/PASS` in
+   `.env` for the provided instance (host login is not automatically inherited).
+7. Publish the first images via GitHub, then manually run on the server:
 
-A failure in migration/storage setup leaves the watched latest tag unchanged; inspect
-the failed job and server service logs. CI never deletes volumes or force-pushes Git.
-If activation fails after latest publication, the failure is reported; it is not an
-automatic transactional rollback. Redeploy a known compatible immutable SHA with
-Watchtower paused for app/worker, and verify database compatibility before rollback.
-Do not publish a different latest image manually without its migration gate.
+   ```sh
+   docker compose --env-file .env --profile watchtower pull
+   docker compose --env-file .env --profile watchtower up -d
+   docker compose --env-file .env logs --tail=100 app worker
+   ```
 
-Logs/inspection:
+   This starts DB, SeaweedFS, app, worker and Watchtower. If you already have a
+   Watchtower instance, omit `--profile watchtower` and use that instance instead.
+   Do not start duplicate Watchtowers for the same containers.
+
+For dedicated bucket policy management, app startup runs SeaweedFS/R2 CORS/lifecycle
+setup. Its R2 token needs those bucket-policy permissions. If policies are applied
+manually in the Cloudflare dashboard, set `STORAGE_SETUP_ON_START=false` and also set
+SeaweedFS policies once using the optional image-contained tools:
 
 ```sh
-docker compose --env-file .env ps
-docker compose --env-file .env logs --tail=100 worker app
+docker compose --env-file .env run --rm storage-init
+docker compose --env-file .env run --rm upload-init
 ```
 
-Live end-to-end deployment is not tested until the actual Tailscale/SSH/GHCR/Cloudflare
-configuration is provided. Current checks cover workflow syntax, Compose ports and
-isolation, production build, private-network migration and worker startup, plus local
-hybrid file transfers and retry/failure behavior.
+`upload-init` needs credentials allowed to modify the bucket policies; omit it if the
+R2 policies were already applied manually. These commands create no project files
+on the server. Policy examples and prefixes are described in README.
+
+## Later updates and migrations
+
+After the first manual startup, push main -> GitHub builds/pushes -> Watchtower updates
+app and worker. Both run an image-contained startup wrapper that waits for DB and
+applies the pinned Prisma 7 migrations **before** serving requests or processing jobs.
+A PostgreSQL session advisory lock serializes these startup tasks; Prisma's own
+migration lock remains enabled. Failure exits the new service instead of running
+against an incompatible schema. On app startup, bucket configuration also runs unless
+disabled above. A stopped worker's unfinished jobs recover through expiring leases.
+
+Only app/worker carry Watchtower update labels. DB/storage upgrades remain manual.
+The provided Watchtower polls every `WATCHTOWER_POLL_INTERVAL` seconds. Both the
+server Docker daemon and Watchtower must be able to reach the HTTP registry over
+Tailscale. Watchtower uses the configured Docker daemon to pull; it must not expose
+its Docker socket or API publicly.
+
+Watchtower updates images, not the two server files. If Compose ports/services/env
+change, manually replace `docker-compose.yaml`, edit `.env` and run the startup
+command again. New code images alone do not apply host-port or env changes.
+
+Migration failure is visible in container logs; it does not roll back the registry's
+latest tag. Keep all automatically deployed schema changes additive/backward
+compatible because the old app/worker can overlap with the new version. Breaking
+schema changes need a staged deployment. To roll back, pause app/worker auto-updates,
+select a known compatible SHA tag in `.env`, and recreate services. Do not remove data
+volumes to roll back code.
+
+References: [Tailscale GitHub action](https://tailscale.com/docs/integrations/github/github-action),
+[Docker HTTP registry configuration](https://docs.docker.com/registry/insecure/),
+[Watchtower private registries](https://containrrr.dev/watchtower/private-registries/).
+
+Local checks cover workflow syntax, Compose configuration, image build and container
+startup/migration behavior. A live push/pull through your private registry is untested
+until actual registry/Tailscale settings are configured.

@@ -17,7 +17,7 @@ RUN groupadd --system --gid 1001 nextjs && useradd --system --uid 1001 --gid nex
 COPY --from=build --chown=nextjs:nextjs /app/.next/standalone ./
 COPY --from=build --chown=nextjs:nextjs /app/.next/static ./.next/static
 COPY --from=build --chown=nextjs:nextjs /app/public ./public
-# The same image runs a one-shot Prisma migration before starting the app.
+# App and worker run migrations from this same image before serving/processing.
 COPY --from=build --chown=nextjs:nextjs /app/node_modules ./node_modules
 COPY --from=build --chown=nextjs:nextjs /app/prisma ./prisma
 COPY --from=build --chown=nextjs:nextjs /app/prisma.config.ts ./prisma.config.ts
@@ -28,4 +28,4 @@ COPY --from=build --chown=nextjs:nextjs /app/src/lib/errors.ts ./src/lib/errors.
 COPY --from=build --chown=nextjs:nextjs /app/src/generated ./src/generated
 USER nextjs
 EXPOSE 3000
-CMD ["bun", "server.js"]
+CMD ["bun", "scripts/container-start.ts", "app"]

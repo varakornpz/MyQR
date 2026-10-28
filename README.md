@@ -72,8 +72,9 @@ All connection credentials stay on the server. Never use `NEXT_PUBLIC_` for secr
 | `R2_ENDPOINT` | Local emulator override only; must be empty in production. |
 | `WEB_BIND_ADDRESS` / `WEB_PORT` | Published app address/port, default `0.0.0.0:3000`, reachable by your proxy. |
 | `MEDIA_BIND_ADDRESS` / `MEDIA_PORT` | Published S3 address/port for the direct HTTPS media proxy. |
-| `APP_IMAGE` / `IMAGE_TAG` | Registry app/worker image and release tag. |
+| `APP_IMAGE` / `IMAGE_TAG` | Private registry app/worker image and tag, e.g. `100.64.0.10:5000/my-qr:latest`. |
 | `DB_IMAGE` / `DB_IMAGE_TAG` | Prebuilt PostgreSQL initialization image. |
+| `STORAGE_SETUP_ON_START` | Apply dedicated bucket policies on app startup; default true. Set false for manually managed policies. |
 | `WATCHTOWER_POLL_INTERVAL` | Optional Watchtower polling interval in seconds. |
 | `WATCHTOWER_REPO_USER` / `WATCHTOWER_REPO_PASS` | Read-only registry auth for optional private-image Watchtower. |
 | `DEV_AUTH_ENABLED` | Local development simulation only. |
@@ -160,13 +161,13 @@ CORS is restricted to the admin origin. `bun run r2:setup` manages this bucket's
 and lifecycle: `uploads/` expires after one day, orphaned `sealed/` objects after seven.
 Create the production bucket first. If the object token cannot modify bucket policies,
 apply equivalent policies in Cloudflare's dashboard with an authorized account; the
-`upload-init` deployment gate must then be replaced with a connectivity-only check.
+`STORAGE_SETUP_ON_START=false` skips automatic policy updates; configure them manually first.
 Lifecycle cleanup is asynchronous and the free tier is not a hard spending cap.
 
 SeaweedFS 4.51 runs `weed mini` with persistent `/data`. WebDAV/admin/Iceberg/Lance are
 disabled; management ports are never published. A 64-MiB read cache, Go soft memory
 target 384 MiB and one Go CPU worker are starting settings for the small LXC, not a
-capacity guarantee. `storage-init` configures GET/HEAD CORS for admin/public origins and
+capacity guarantee. The image-contained storage setup configures GET/HEAD CORS for admin/public origins and
 one-day cleanup of per-attempt `transfers/` keys. Final media stays available for QR renewal.
 
 The current `.env.local` uses localhost S3 emulation for R2 in a separate bucket:
@@ -205,11 +206,11 @@ your existing proxy. The app CSP reads both storage origins at runtime.
 
 ## Self-hosting and GitHub deployment
 
-See [deployment instructions](docs/deployment.md). `.env.example` is the tracked,
+See [deployment instructions](docs/deployment.md). GitHub builds images and pushes to your HTTP registry over Tailscale; the server uses only `docker-compose.yaml` and `.env`. Start the services and Watchtower manually once; later code updates are pulled by Watchtower. `.env.example` is the tracked,
 secret-free production template; `.env.local.example` is for Bun development. The
 server uses `.env`, which is ignored and never uploaded or replaced by CI.
 
-`compose.yml` pulls prebuilt registry images; it does not compile on the LXC. Local
+`docker-compose.yaml` pulls prebuilt registry images; it does not compile on the LXC. Local
 builds opt in with `-f compose.build.yml`. PostgreSQL has no published production port.
 Web/media binding and ports come from `.env` so a separate proxy can reach the LXC.
 Allow those ports from the proxy network and keep management/database ports private.
