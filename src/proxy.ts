@@ -1,26 +1,24 @@
+import { randomBytes } from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import { VISITOR_COOKIE, readVisitor, newVisitor, visitorCookieOptions } from '@/lib/visitor';
 import { visitorSecret } from '@/lib/server/config';
+import { isPublicRoute, requestSecurityHeaders } from '@/lib/security-headers';
 
-// Establish the anonymous visitor before the viewer's first API request. This also
-// avoids double-counting first-load remounts that race the first API Set-Cookie.
 export function proxy(request: NextRequest) {
-  const response = NextResponse.next();
+  const publicRoute = isPublicRoute(request.nextUrl.pathname);
+  const nonce = randomBytes(16).toString('base64');
+  const headers = requestSecurityHeaders(request.headers, nonce, publicRoute);
+  const response = NextResponse.next({ request: { headers } });
   response.headers.set('Cache-Control', 'private, no-store');
-  response.headers.set('Content-Security-Policy', contentSecurityPolicy());
-  if (!request.nextUrl.pathname.startsWith('/public/')) return response;
-  const secret = visitorSecret();
-  if (!readVisitor(request.cookies.get(VISITOR_COOKIE)?.value, secret)) {
-    response.cookies.set(VISITOR_COOKIE, newVisitor(secret).cookie, visitorCookieOptions());
+  response.headers.set('Content-Security-Policy', headers.get('Content-Security-Policy')!);
+  // HTML is dynamic and carries a fresh nonce. Never cache it or trust a supplied nonce.
+  response.headers.set('Cross-Origin-Opener-Policy', 'same-origin');
+  if (publicRoute) response.headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
+  // Mint the visitor before hydration so simultaneous first opens deduplicate.
+  if (/^\/public\/[A-Za-z0-9_-]{24}\/?$/.test(request.nextUrl.pathname)) {
+    const secret = visitorSecret();
+    if (!readVisitor(request.cookies.get(VISITOR_COOKIE)?.value, secret)) response.cookies.set(VISITOR_COOKIE, newVisitor(secret).cookie, visitorCookieOptions());
   }
   return response;
-}
-export function contentSecurityPolicy() {
-  const endpoint = process.env.S3_ENDPOINT?.trim();
-  const origin = endpoint ? new URL(endpoint).origin : '';
-  const account = process.env.R2_ACCOUNT_ID?.trim();
-  const staging = process.env.NODE_ENV !== 'production' && process.env.R2_ENDPOINT?.trim() ? new URL(process.env.R2_ENDPOINT).origin : account && /^[a-f0-9]{32}$/.test(account) ? `https://${account}.r2.cloudflarestorage.com` : '';
-  const dev = process.env.NODE_ENV === 'development';
-  return `default-src 'self'; script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ''}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: ${origin}; media-src 'self' blob: ${origin}; connect-src 'self' ${origin} ${staging}${dev ? ' http://127.0.0.1:* ws://127.0.0.1:*' : ''}; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`;
 }
 export const config = { matcher: ['/((?!api|_next/static|_next/image|favicon.ico).*)'] };
